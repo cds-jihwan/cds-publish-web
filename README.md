@@ -1,16 +1,16 @@
 # AWS 웹 서비스 배포 실습
 
-서울 리전의 퍼블릭 서브넷에 EC2 한 대를 두고 Caddy로 웹 페이지를 제공합니다. 외부 접속 검증은 **방식 B**를 사용합니다. EC2의 퍼블릭 IPv4에 `GET /health`를 보내 HTTP 200과 본문 `OK`를 확인합니다.
+서울 리전의 퍼블릭 서브넷에 EC2 한 대를 두고 Caddy로 웹 페이지를 제공했습니다. 실습 종료 후 서버를 삭제했으므로 접속 결과는 아래 스크린샷에서 확인할 수 있습니다. 외부 접속 검증은 **방식 B**를 사용합니다. EC2의 퍼블릭 IPv4에 `GET /health`를 보내 HTTP 200과 본문 `OK`를 확인합니다.
 
 | 평가 자료 | 확인할 내용 |
 | --- | --- |
 | [아키텍처](docs/architecture.png) | 인터넷에서 EC2까지의 경로와 보안 그룹 |
-| [외부 접속 증빙](#접속-검증) | 배포 대기. 실제 접속 URL과 스크린샷은 외부 검증 후 기록 |
-| [트러블슈팅](docs/troubleshooting.md) | Caddy 설정 오류 재현, 원인 확인, 수정 및 재검증 |
-| [정리 체크리스트](docs/cleanup-checklist.md) | 과금 리소스와 네트워크의 삭제 확인 방법 |
+| [외부 접속 증빙](#접속-검증) | 외부 터미널에서 HTTP 200과 본문 `OK` 확인 |
+| [트러블슈팅](docs/troubleshooting.md) | HTTPS 접속 실패와 IAM 조회 오류 해결 |
+| [정리 체크리스트](docs/cleanup-checklist.md) | EC2·EBS·탄력적 IP·인터넷 게이트웨이·VPC 정리 완료 |
 | [배포 코드](infra/web.yml) · [실습 명령](infra/lab.sh) · [IAM 정책](infra/iam-policy.json) | 구성, 실행 순서, 권한 범위 |
 
-## 배포
+## 자동 배포로 재현하기
 
 실습 전용 IAM 사용자 또는 역할에 [실습 정책](infra/iam-policy.json)을 적용합니다. AWS CLI v2에 해당 자격 증명을 연결하고, Billing의 프리 티어·크레딧 화면에서 적용 범위를 확인합니다. 배포 스크립트는 서울 리전에서 프리 티어 대상 `t3.micro`와 Canonical Ubuntu 24.04 AMI를 확인한 뒤 진행합니다.
 
@@ -23,6 +23,16 @@ ssh-keygen -t ed25519 -f ~/.ssh/cds-publish-web -C cds-publish-web
 
 ## 접속 검증
 
+2026년 12월 17일 13:45(한국 시간), AWS 콘솔에서 생성하고 SSH로 Caddy를 설치한 서버를 맥에서 검증했습니다. 아래 주소는 실습 당시의 자동 할당 IP입니다.
+
+**방식 B** · `GET http://13.125.34.244/health` 요청에 Caddy가 `HTTP/1.1 200 OK`와 본문 `OK`를 반환했습니다.
+
+![외부 터미널의 상태 확인 요청과 응답](docs/health.png)
+
+[브라우저에서 첫 화면을 확인한 기록](docs/browser.png)
+
+### 자동 배포 후 검증 절차
+
 `./infra/lab.sh status`에서 `HealthUrl`과 `PublicIp`를 확인합니다. 아래의 `<퍼블릭_IP>`는 실습 인스턴스에 할당된 주소로 바꿉니다.
 
 ```bash
@@ -34,7 +44,7 @@ curl -i http://localhost/health
 curl -fsS -o /dev/null -w '%{http_code}\n' https://example.com
 ```
 
-SSH에서 나와 **EC2 외부의 터미널**로 아래 요청을 보냅니다. 실제 URL, HTTP 상태 줄, `OK`가 보이는 화면을 캡처하고 이 섹션에 첨부합니다.
+SSH에서 나와 **EC2 외부의 터미널**로 아래 요청을 보냅니다.
 
 ```bash
 curl -i http://<퍼블릭_IP>/health
@@ -49,7 +59,7 @@ curl -i http://<퍼블릭_IP>/health
 
 ## 비용과 정리
 
-온디맨드 기준 서울 `t3.micro` 약 **$0.013/시간**, 퍼블릭 IPv4 **$0.005/시간**, gp3 8 GiB 약 **$0.001/시간**으로, 고정 리소스 비용은 합계 **시간당 약 $0.019**입니다. 세금과 데이터 전송료는 별도입니다. 증빙을 수집한 직후 삭제합니다. 실습이 중단될 때를 대비해 첫 부팅 스크립트에서 60분 뒤의 종료를 예약합니다. 종료 시 EC2와 루트 볼륨이 함께 삭제되며 스택은 별도로 정리합니다. [EC2 요금](https://aws.amazon.com/ec2/pricing/on-demand/) · [퍼블릭 IPv4 요금](https://aws.amazon.com/vpc/pricing/) · [EBS 요금](https://aws.amazon.com/ebs/pricing/)
+온디맨드 기준 서울 `t3.micro` 약 **$0.013/시간**, 퍼블릭 IPv4 **$0.005/시간**, gp3 8 GiB 약 **$0.001/시간**으로, 고정 리소스 비용은 합계 **시간당 약 $0.019**입니다. 세금과 데이터 전송료는 별도입니다. 증빙을 수집한 직후 삭제합니다. 콘솔에서 직접 만든 서버는 수동으로 종료합니다. 자동 배포 스크립트를 사용한 경우에만 첫 부팅 때 60분 뒤의 종료를 예약합니다. 종료 시 EC2와 루트 볼륨이 함께 삭제되며 스택은 별도로 정리합니다. [EC2 요금](https://aws.amazon.com/ec2/pricing/on-demand/) · [퍼블릭 IPv4 요금](https://aws.amazon.com/vpc/pricing/) · [EBS 요금](https://aws.amazon.com/ebs/pricing/)
 
 ```bash
 ./infra/lab.sh cleanup
